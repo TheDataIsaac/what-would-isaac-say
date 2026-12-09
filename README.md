@@ -8,6 +8,13 @@ newsletter's principles, and admits when it does not know.
 **Live demo:** <https://ask.isaacjoresanya.com> (a small server with a daily question cap, so it may
 decline questions late in the day; conversations are stored, so please keep them non-confidential).
 
+## At a glance
+
+- **Live deployment and controls:** multi-stage Docker build (non-root `app` user, healthchecks) and `docker-compose.prod.yml` behind Caddy HTTPS, with loopback-only API binding, timing-safe `X-API-Key` admin auth, per-IP rate limiting (20/min default) and a daily question cap (300/day default, under $0.25/day).
+- **MCP server and tracing:** built-in stdio MCP server (`uv run isaac-says mcp`) exposing `list_posts`, `get_post`, `search_posts` and `post://{slug}`, plus step-level Langfuse tracing (tokens, cost and latency per turn).
+- **Automated checks:** offline `pytest` suite (`tests/`) and `ruff` lint/format checks running in GitHub Actions CI on every push and pull request.
+- **Measured performance (`gpt-5.6-luna`):** 50 of 50 near-topic refusals, 98% judge pass (290 of 297 across 5 runs of 88 questions), $0.084 per 100 questions, 6.9s median and 8.4s p90 reply time.
+
 ![A question answered with verified sources](docs/images/chat-answer.jpg)
 
 ## Why this project exists
@@ -130,6 +137,7 @@ data/raw/posts.jsonl   the committed snapshot of the 60 posts
 ```bash
 uv run ruff check . && uv run ruff format --check .
 uv run pytest
+uv run isaac-says mcp                                # stdio MCP server for Claude Desktop or MCP clients
 
 sqlite3 data/app.db < scripts/analytics.sql            # usage analytics
 uv run isaac-says purge-threads                        # delete conversations idle past the retention period
@@ -209,11 +217,11 @@ how often each was right, the cost per 100 questions and the reply times.
 
 On 25 November 2026, 2 runs each:
 
-| Model | Right kind of reply | Judge passed | Cost per 100 questions | Median reply |
-|---|---|---|---|---|
-| `gpt-5.6-luna` (in use) | 99% | 97% | $0.084 | 6.9s |
-| `gpt-6-luna` | 98% | 100% | $0.036 | 6.1s |
-| `gpt-5.4-mini` | 99% | 98% | $0.325 | 6.8s |
+| Model | Right kind of reply | Judge passed | Cost per 100 questions | Median reply | 9 in 10 under (p90) |
+|---|---|---|---|---|---|
+| `gpt-5.6-luna` (in use) | 99% | 97% | $0.084 | 6.9s | 8.4s |
+| `gpt-6-luna` | 98% | 100% | $0.036 | 6.1s | 7.5s |
+| `gpt-5.4-mini` | 99% | 98% | $0.325 | 6.8s | 7.8s |
 
 The accuracy ranges overlap for all three, so on this test they're equally accurate, and
 `gpt-6-luna` costs 43% of the current model. It isn't switched yet: it refused `in_scope-033`
