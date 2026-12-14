@@ -151,7 +151,8 @@ uv run python evals/run_eval.py --runs 5      # evaluation, uses the real models
 ```
 
 The tests cover quote verification, splitting posts by heading, the steps that decide when to
-refuse, and the reply models.
+refuse (including the evidence check, with a fake model in place of the real one), the reply
+models, and the evaluation report's sums and 95% ranges.
 
 The evaluation has 88 questions: 60 the newsletter answers, 12 unrelated ones (such as the capital
 of France), 10 near-topic ones it never covers (such as a Power BI DAX measure), and 6 requests to
