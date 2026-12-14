@@ -206,6 +206,11 @@ The single run on 10 November missed two newsletter questions. Over five runs, o
 (`in_scope-022`) failed 4 times out of 5 and the other (`in_scope-033`) never failed, so a single
 run can't tell an unlucky question from a broken one. The cause is described below.
 
+A 5-run re-check on 14 December 2026 after requiring three words in each piece of an ellipsis quote
+scored 295/300 on newsletter questions, 60/60 unrelated, 48/50 near-topic, 30/30 reviews and
+288/297 answers passed by the judge (all within the same ranges; full output in
+[evals/results.md](evals/results.md)).
+
 ### Comparing models
 
 ```bash
