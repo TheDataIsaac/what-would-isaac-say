@@ -65,3 +65,8 @@ ignore = ["E501"]
 [tool.ruff.lint.flake8-bugbear]
 # FastAPI's Depends() and Query() in argument defaults are the framework's intended pattern.
 extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.security.APIKeyHeader"]
+
+[tool.pytest.ini_options]
+# The evaluation scripts import each other by name (from judge import ...), so tests that
+# check them need the evals folder on the import path.
+pythonpath = ["evals"]

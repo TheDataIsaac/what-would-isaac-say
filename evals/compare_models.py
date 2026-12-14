@@ -73,12 +73,18 @@ def table_row(model: str, records: list[dict]) -> str:
     good = sum(v["passed"] for v in verdicts)
     cost_per_100 = sum(r["cost"] for r in records) / len(records) * 100
     seconds = [r["seconds"] for r in records if r["seconds"] is not None]
-    median = statistics.median(seconds)
-    slowest = statistics.quantiles(seconds, n=10)[-1]  # 9 in 10 replies were faster than this
+    # Failed replies have no time. quantiles needs at least two times, so if a model failed
+    # (nearly) every time, show a dash instead of crashing and losing every model's results.
+    if len(seconds) >= 2:
+        median = f"{statistics.median(seconds):.1f}s"
+        # 9 in 10 replies were faster than this
+        slowest = f"{statistics.quantiles(seconds, n=10)[-1]:.1f}s"
+    else:
+        median = slowest = "-"
     errors = sum(r["kind"].startswith("error") for r in records)
     return (
         f"| `{model}` | ${input_price:.2f} / ${output_price:.2f} | {rate(right, len(records))} "
-        f"| {rate(good, len(verdicts))} | ${cost_per_100:.3f} | {median:.1f}s | {slowest:.1f}s "
+        f"| {rate(good, len(verdicts))} | ${cost_per_100:.3f} | {median} | {slowest} "
         f"| {errors} |"
     )
 
