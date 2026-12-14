@@ -58,7 +58,8 @@ citation becomes a refusal.
 This does **not** guarantee the prose around the quote is faithful. Matching is forgiving about
 case, quote marks and spacing, and strict about words: pieces must match whole words (so
 "bar charts" does not match inside "toolbar charts") and, when a quote uses an ellipsis, the pieces
-must appear in source order without overlapping.
+must appear in source order without overlapping, and each piece needs at least three words of its
+own (three one-word pieces in order would match almost any text).
 
 ## 6. Refuse by default, in three layers
 

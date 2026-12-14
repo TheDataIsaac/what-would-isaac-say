@@ -67,3 +67,9 @@ def test_locate_quote_returns_none_for_an_invented_quote():
     """A quote that is in no chunk gives None, so the reply drops it."""
     chunks = [make_retrieved("b#1", SOURCE)]
     assert locate_quote("this sentence was never written", "b#1", chunks) is None
+
+
+def test_each_ellipsis_piece_needs_three_words():
+    """Short pieces joined by "..." add up to three words but match almost any text."""
+    assert not quote_appears_in("Treemaps ... hard ... be", SOURCE)
+    assert not quote_appears_in("Treemaps look tidy ... be", SOURCE)

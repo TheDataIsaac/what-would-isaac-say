@@ -27,11 +27,13 @@ def quote_appears_in(quote: str, text: str) -> bool:
 
     A quote with "..." is split into pieces that must appear in order, without overlapping.
     Pieces must match whole words, so "bar charts" does not match inside "toolbar charts".
+    Each piece needs MIN_QUOTE_WORDS words of its own: three one-word pieces in order
+    ("charts ... are ... useful") would match almost any text.
     """
     haystack = normalize_for_match(text)
     fragments = [normalize_for_match(f).strip(" .,;:!?") for f in _ELLIPSIS.split(quote)]
     fragments = [f for f in fragments if f]
-    if not fragments or sum(len(f.split()) for f in fragments) < MIN_QUOTE_WORDS:
+    if not fragments or any(len(f.split()) < MIN_QUOTE_WORDS for f in fragments):
         return False
 
     position = 0
