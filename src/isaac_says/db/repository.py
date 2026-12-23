@@ -5,10 +5,11 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import case, func, select, update
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isaac_says.db.models import Feedback, OpenQuestion, QueryLog, utcnow
+from isaac_says.db.models import DailyUsage, Feedback, OpenQuestion, QueryLog, utcnow
 
 
 def question_key(question: str) -> str:
@@ -125,23 +126,25 @@ class Repository:
             )
             await session.commit()
 
-    async def count_queries_since(self, since: datetime) -> int:
-        """How many chat turns were logged since the given time (UTC)."""
-        async with self._session_factory() as session:
-            count = await session.scalar(
-                select(func.count()).select_from(QueryLog).where(QueryLog.created_at >= since)
-            )
-            return count or 0
+    async def reserve_turn(self, day: str, limit: int) -> bool:
+        """Count one chat turn against the day's limit. Returns False once the limit is reached.
 
-    async def stale_thread_ids(self, last_active_before: datetime) -> list[str]:
-        """Conversations whose last turn is older than the given time (UTC)."""
+        This runs before the agent, so a turn counts even if it fails or the visitor disconnects.
+        The check and the count are a single UPDATE, so requests that arrive together can't all
+        read "under the limit" and all go through.
+        """
         async with self._session_factory() as session:
-            rows = await session.execute(
-                select(QueryLog.thread_id)
-                .group_by(QueryLog.thread_id)
-                .having(func.max(QueryLog.created_at) < last_active_before)
+            # Make sure today's row exists. The app database is SQLite (see config.app_db_url).
+            await session.execute(
+                sqlite_insert(DailyUsage).values(day=day, turns=0).on_conflict_do_nothing()
             )
-            return [thread_id for (thread_id,) in rows]
+            result = await session.execute(
+                update(DailyUsage)
+                .where(DailyUsage.day == day, DailyUsage.turns < limit)
+                .values(turns=DailyUsage.turns + 1)
+            )
+            await session.commit()
+            return result.rowcount == 1
 
     async def add_feedback(self, request_id: str, rating: int, comment: str | None) -> bool:
         """Save feedback. Returns False if the request_id is not known."""

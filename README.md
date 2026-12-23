@@ -243,8 +243,9 @@ and a full five-run evaluation first.
 * **Substack's API is undocumented.** It could change. The snapshot keeps the project running if it does.
 * **Conversations are stored.** Every message in a thread, including work submitted for review, is
   kept in a local SQLite file so follow-ups work. Clients can delete a thread
-  (`DELETE /chat/{thread_id}`), and `isaac-says purge-threads` removes threads idle for more than
-  `THREAD_RETENTION_DAYS` (default 30). Review text is never added to the question queue or logs.
+  (`DELETE /chat/{thread_id}`), and the API deletes threads idle for more than
+  `THREAD_RETENTION_DAYS` (default 30) once a day (`isaac-says purge-threads` does the same on
+  demand). Review text is never added to the question queue or logs.
 * **Single server.** The rate limiter and SQLite are process-local. Scaling out means Postgres and Redis (see `docs/ARCHITECTURE.md`).
 
 Next steps: hybrid keyword plus vector search, a reranker, and per-user authentication for the

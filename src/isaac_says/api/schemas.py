@@ -41,7 +41,7 @@ class PostSummary(BaseModel):
 
 
 class HealthResponse(BaseModel):
-    status: Literal["ok"]
+    status: Literal["ok", "index_not_ready"]
     indexed_chunks: int
     model: str
     version: str

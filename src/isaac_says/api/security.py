@@ -45,13 +45,18 @@ async def rate_limit(request: Request, resources: Resources = Depends(get_resour
         )
 
 
-async def daily_limit(resources: Resources = Depends(get_resources)) -> None:
-    """Refuse chat messages once the day's total reaches the limit."""
+async def daily_limit(resources: Resources) -> None:
+    """Count this chat turn against today's total, and refuse it once the limit is reached.
+
+    The turn is counted before the agent runs, not after the reply, so a turn that errors or that
+    the visitor cuts off still uses up a place. The chat routes call this inside the handler, not
+    as a dependency, so a request with an invalid body (422) does not use up a place.
+    """
     limit = resources.settings.daily_question_limit
     if limit == 0:
         return
-    midnight = datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0)
-    if await resources.repo.count_queries_since(midnight) >= limit:
+    today = datetime.now(UTC).date().isoformat()
+    if not await resources.repo.reserve_turn(today, limit):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "The assistant has reached its question limit for today. Please come back tomorrow.",

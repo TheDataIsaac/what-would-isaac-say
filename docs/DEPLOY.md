@@ -16,7 +16,8 @@ Anyone who finds the site can spend your money, so set limits first.
 
 1. In the OpenAI dashboard, set a **monthly spend limit** you are comfortable losing.
 2. The app has its own caps: `RATE_LIMIT_PER_MINUTE` (per visitor, default 20) and
-   `DAILY_QUESTION_LIMIT` (all visitors together, default 300, `0` turns it off). At about $0.0008
+   `DAILY_QUESTION_LIMIT` (all visitors together, default 300, `0` turns it off). A turn is counted
+   when it starts, so one that fails or that the visitor cuts off still counts. At about $0.0008
    a question, 300 questions a day is under $0.25.
 
 ## 1. Create the server
@@ -70,6 +71,11 @@ docker compose -f docker-compose.prod.yml ps        # both services should be he
 
 The first start builds the search index (about 20 seconds, under a cent). Then open
 `https://YOUR-ADDRESS`. The certificate can take a minute to appear the first time.
+
+The index counts as built only once `/data/index_ready` exists, which `isaac-says ingest` writes
+when it finishes. If a build fails halfway, the API reports unhealthy (503 on `/health`) and the
+next start builds it again. A server set up before this file existed builds the index once more on
+its next start.
 
 ## Adding another app later
 

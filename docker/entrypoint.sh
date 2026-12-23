@@ -10,9 +10,11 @@ if [ ! -f "$DATA_DIR/raw/posts.jsonl" ]; then
     cp /app/seed/posts.jsonl "$DATA_DIR/raw/posts.jsonl"
 fi
 
-# Build the search index on first start. Only the API container needs it (and an OpenAI key).
-if [ "${1:-}" = "isaac-says" ] && [ "${2:-}" = "serve" ] && [ ! -d "$DATA_DIR/chroma" ]; then
-    echo "First start: building the search index from the snapshot..."
+# Build the search index until one build has finished. The index_ready file is written only at
+# the end of a successful ingest, so a build that failed halfway is retried on the next start.
+# Only the API container needs it (and an OpenAI key).
+if [ "${1:-}" = "isaac-says" ] && [ "${2:-}" = "serve" ] && [ ! -f "$DATA_DIR/index_ready" ]; then
+    echo "No finished search index: building it from the snapshot..."
     isaac-says ingest
 fi
 

@@ -138,8 +138,9 @@ flowchart TD
   * *Conversation state* (every message in a thread, including descriptions of work submitted for
     review) is checkpointed to `data/checkpoints.sqlite` so a conversation can continue.
   * It is bounded two ways: `DELETE /chat/{thread_id}` removes a thread (the UI's "New
-    conversation" calls it), and `isaac-says purge-threads` deletes threads idle for more than
-    `THREAD_RETENTION_DAYS` (default 30).
+    conversation" calls it), and the API deletes threads idle for more than
+    `THREAD_RETENTION_DAYS` (default 30) once a day, reading the last-saved time from the
+    conversation store itself (`isaac-says purge-threads` does the same on demand).
   * *The question queue* (`open_questions`) only receives plain questions that could not be
     answered, stored in resolved form, and the reply tells the user. Review descriptions are never
     copied into the queue or the usage log.

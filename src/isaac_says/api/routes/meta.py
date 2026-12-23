@@ -1,6 +1,6 @@
 """Read-only endpoints about the service and the newsletter it knows."""
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, Query, Response, status
 
 import isaac_says
 from isaac_says.api.deps import Resources, get_resources
@@ -10,10 +10,18 @@ router = APIRouter(tags=["meta"])
 
 
 @router.get("/health", response_model=HealthResponse, summary="Is the service up and loaded?")
-async def health(resources: Resources = Depends(get_resources)) -> HealthResponse:
+async def health(
+    response: Response, resources: Resources = Depends(get_resources)
+) -> HealthResponse:
+    """503 until an ingest has finished, so a container with an empty or half-built index is not
+    reported healthy (every question would get "not covered")."""
+    chunks = resources.index.count()
+    ready = chunks > 0 and resources.settings.index_ready_path.exists()
+    if not ready:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
     return HealthResponse(
-        status="ok",
-        indexed_chunks=resources.index.count(),
+        status="ok" if ready else "index_not_ready",
+        indexed_chunks=chunks,
         model=resources.settings.llm_model,
         version=isaac_says.__version__,
     )

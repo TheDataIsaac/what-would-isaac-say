@@ -77,7 +77,7 @@ class Settings(BaseSettings):
     # Behind a proxy every request comes from the proxy's address. When true, the rate limit uses
     # the X-Real-IP header instead. Only turn it on if visitors cannot reach the API directly.
     trust_client_ip_header: bool = False
-    # `isaac-says purge-threads` deletes conversations idle for longer than this.
+    # Conversations idle for longer than this are deleted (daily by the API, or `purge-threads`).
     thread_retention_days: int = Field(default=30, ge=1)
 
     # Prices in USD per million tokens, only used to estimate the cost of each chat.
@@ -93,6 +93,11 @@ class Settings(BaseSettings):
     @property
     def chroma_dir(self) -> Path:
         return self.data_dir / "chroma"
+
+    @property
+    def index_ready_path(self) -> Path:
+        """Written only when an ingest finishes, so a half-built index is never mistaken for ready."""
+        return self.data_dir / "index_ready"
 
     @property
     def app_db_url(self) -> str:
