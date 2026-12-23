@@ -197,19 +197,21 @@ Every other step still runs with reasoning off.
 | Refuse near-topic questions | 45/50 | 50/50 | 93% to 100% |
 | Review a piece of work | 30/30 | 30/30 | 89% to 100% |
 
-The judge passed 292 of 301 answers before and 290 of 297 after (97% and 98%). The clear gain is
-"How should I prepare for a data analyst job interview?", which was answered 5 times out of 5
-before and refused 5 times out of 5 after. The one-question gain on newsletter questions is within
-the noise.
+The judge passed 292 of 301 answers before and 290 of 297 after (97% and 98%). In those November
+runs the clear gain was "How should I prepare for a data analyst job interview?", which was
+answered 5 times out of 5 before and refused 5 times out of 5 after. The one-question gain on
+newsletter questions is within the noise.
 
-The single run on 10 November missed two newsletter questions. Over five runs, one of them
-(`in_scope-022`) failed 4 times out of 5 and the other (`in_scope-033`) never failed, so a single
-run can't tell an unlucky question from a broken one. The cause is described below.
+The single run on 10 November missed two newsletter questions. Over five runs in November, one of
+them (`in_scope-022`) failed 4 times out of 5 and the other (`in_scope-033`) never failed, so a
+single run can't tell an unlucky question from a broken one. The cause is described below.
 
 A 5-run re-check on 14 December 2026 after requiring three words in each piece of an ellipsis quote
 scored 295/300 on newsletter questions, 60/60 unrelated, 48/50 near-topic, 30/30 reviews and
 288/297 answers passed by the judge (all within the same ranges; full output in
-[evals/results.md](evals/results.md)).
+[evals/results.md](evals/results.md)). Two November findings did not hold in that run:
+`in_scope-033` failed 2 times out of 5, and the interview question was answered 2 times out of 5
+instead of always refused.
 
 ### Comparing models
 
@@ -231,8 +233,9 @@ On 25 November 2026, 2 runs each:
 
 The accuracy ranges overlap for all three, so on this test they're equally accurate, and
 `gpt-6-luna` costs 43% of the current model. It isn't switched yet: it refused `in_scope-033`
-both times, a question the current model answered in all five of its runs, so that needs a look
-and a full five-run evaluation first.
+both times. The current model answered that question in all five November runs but only 3 of 5 on
+14 December, so the question is unstable for both models, and a full five-run evaluation of
+`gpt-6-luna` is needed before switching.
 
 ## Limitations and what comes next
 
