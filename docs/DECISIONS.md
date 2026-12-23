@@ -36,6 +36,10 @@ cut, which keeps verification reliable. The approach relies on posts having head
 gigabytes larger). A plain SQLite table with NumPy (enough at this size, but teaches less).
 **Consequences.** A tiny image and simple metadata filtering. Embedding the whole newsletter costs
 a fraction of a cent. The price is a network call per search and a dependency on OpenAI.
+**Security alerts.** GitHub Dependabot alerts #1-#4 on `chromadb` 1.5.9 (CVE-2026-45829,
+CVE-2026-45830, CVE-2026-45831 and CVE-2026-45833) affect only Chroma's server, and this app never
+runs one: it uses the embedded local client. No patched `chromadb` release exists yet, so all four
+alerts were dismissed as `not_used` on 22 December 2026.
 
 ## 4. An explicit LangGraph graph instead of a single "agent" call
 
