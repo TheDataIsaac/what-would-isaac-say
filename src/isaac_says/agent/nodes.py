@@ -23,6 +23,7 @@ from isaac_says.agent.schemas import (
 from isaac_says.agent.state import AgentState
 from isaac_says.agent.style import clean_prose
 from isaac_says.agent.verify import locate_quote
+from isaac_says.api.schemas import MAX_MESSAGE_CHARS
 from isaac_says.config import Settings
 from isaac_says.domain.models import RetrievedChunk
 from isaac_says.domain.replies import (
@@ -51,12 +52,20 @@ def _last_user_text(state: AgentState) -> str:
     return ""
 
 
-def _transcript(messages: list[AnyMessage], limit: int = HISTORY_MESSAGES) -> str:
+def _transcript(
+    messages: list[AnyMessage], limit: int = HISTORY_MESSAGES, max_chars: int = 600
+) -> str:
+    """The last few messages as text, each cut to max_chars. 600 is enough to rewrite a question."""
     lines = []
     for m in messages[-limit:]:
         role = "User" if m.type == "human" else "Assistant"
-        lines.append(f"{role}: {str(m.content)[:600]}")
+        lines.append(f"{role}: {str(m.content)[:max_chars]}")
     return "\n".join(lines)
+
+
+def _review_transcript(state: AgentState) -> str:
+    """The conversation for a review, with full messages so no detail of the work is lost."""
+    return _transcript(state["messages"], limit=10, max_chars=MAX_MESSAGE_CHARS)
 
 
 def _standalone_question(state: AgentState) -> str:
@@ -68,7 +77,7 @@ def _standalone_question(state: AgentState) -> str:
 def _request_context(state: AgentState) -> str:
     """Describe what the user is asking, with enough of the conversation to judge it."""
     if state["intent"] == "review":
-        return f"The user's messages about their work:\n{_transcript(state['messages'], limit=10)}"
+        return f"The user's messages about their work:\n{_review_transcript(state)}"
     latest = _last_user_text(state)
     standalone = _standalone_question(state)
     if standalone == latest:
@@ -140,9 +149,7 @@ class AgentNodes:
     async def info_check(self, state: AgentState):
         if state["clarifications"] >= MAX_CLARIFICATIONS:
             return {"pending_question": ""}  # asked enough already, so go ahead
-        check = await self.llm.structured(
-            InfoCheck, prompts.INFO_CHECK, _transcript(state["messages"], limit=10)
-        )
+        check = await self.llm.structured(InfoCheck, prompts.INFO_CHECK, _review_transcript(state))
         if check.enough_information or not check.clarifying_question.strip():
             return {"pending_question": ""}
         return {"pending_question": clean_prose(check.clarifying_question)}
@@ -169,7 +176,7 @@ class AgentNodes:
         if is_review:
             # One search per part of the work. A single search only finds the most obvious point.
             planned = await self.llm.structured(
-                SearchQueries, prompts.REWRITE_REVIEW, _transcript(state["messages"], limit=10)
+                SearchQueries, prompts.REWRITE_REVIEW, _review_transcript(state)
             )
             queries = [q.strip() for q in planned.queries if q.strip()][:4]
             return {"queries": queries or [text[:300]]}
@@ -217,7 +224,7 @@ class AgentNodes:
     async def write_review(self, state: AgentState):
         relevant = [RetrievedChunk.model_validate(c) for c in state["relevant"]]
         user = (
-            f"The user's messages about their work:\n{_transcript(state['messages'], limit=10)}\n\n"
+            f"The user's messages about their work:\n{_review_transcript(state)}\n\n"
             f"Excerpts:\n{format_excerpts(relevant)}"
         )
         draft = await self.llm.structured(ReviewDraft, prompts.REVIEW, user, long_output=True)

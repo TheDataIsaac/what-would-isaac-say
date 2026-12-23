@@ -3,8 +3,11 @@ one, so no API key or network is needed."""
 
 import asyncio
 
+from langchain_core.messages import HumanMessage
+
 from isaac_says.agent.nodes import AgentNodes
-from isaac_says.agent.schemas import EvidenceGrade
+from isaac_says.agent.schemas import EvidenceGrade, InfoCheck, ReviewDraft, SearchQueries
+from isaac_says.api.schemas import MAX_MESSAGE_CHARS
 from isaac_says.domain.models import Chunk, RetrievedChunk
 
 SOURCE = "A dual axis chart lets the reader compare two scales, but it often misleads them."
@@ -100,3 +103,38 @@ def test_unanswered_question_is_saved_for_isaac():
     reply = asyncio.run(nodes.not_covered(state))["reply"]
     assert reply["question_id"] == 7
     assert saved == ["What does Isaac say about dual axis charts?"]
+
+
+def test_every_review_step_reads_a_long_message_to_the_end():
+    """A fact near the end of the longest message the API accepts reaches all four review prompts."""
+    fact = "The revenue axis starts at 40."
+    message = ("My dashboard has many charts. " * 200)[:3900] + fact
+    assert len(message) <= MAX_MESSAGE_CHARS
+
+    answers = {
+        InfoCheck: InfoCheck(enough_information=True, clarifying_question=""),
+        SearchQueries: SearchQueries(queries=["axis starting point"]),
+        EvidenceGrade: EvidenceGrade(relevant_chunk_ids=["a#0"], sufficient=True),
+        ReviewDraft: ReviewDraft(summary="", strengths=[], issues=[], next_step=""),
+    }
+    prompts_seen = {}
+
+    class RecordingModel:
+        async def structured(self, schema, system, user, *, long_output=False):
+            prompts_seen[schema] = user
+            return answers[schema]
+
+    nodes = AgentNodes(llm=RecordingModel(), retriever=None, settings=None)
+    state = {
+        "intent": "review",
+        "messages": [HumanMessage(content=message)],
+        "clarifications": 0,
+        "candidates": [retrieved("a#0")],
+        "relevant": [retrieved("a#0")],
+    }
+    for step in (nodes.info_check, nodes.rewrite_query, nodes.grade, nodes.write_review):
+        asyncio.run(step(state))
+
+    assert set(prompts_seen) == set(answers)
+    for schema, prompt in prompts_seen.items():
+        assert fact in prompt, f"{schema.__name__} did not get the end of the message"
