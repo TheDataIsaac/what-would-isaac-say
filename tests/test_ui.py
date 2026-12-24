@@ -41,10 +41,19 @@ def test_every_call_reports_a_dropped_connection_as_an_api_error(call):
         call(client_for(refuse))
 
 
-def test_a_reply_that_is_not_json_is_an_api_error():
-    api = client_for(lambda request: httpx.Response(200, text="<html>Bad gateway</html>"))
+@pytest.mark.parametrize("body", ["<html>Bad gateway</html>", ""], ids=["html", "empty"])
+def test_a_reply_that_is_not_json_is_an_api_error(body):
+    api = client_for(lambda request: httpx.Response(200, text=body))
     with pytest.raises(ApiError, match="could not read"):
         api.admin_stats("key")
+
+
+@pytest.mark.parametrize("call", CALLS.values(), ids=CALLS.keys())
+def test_every_call_reports_a_reply_that_does_not_unzip_as_an_api_error(call):
+    headers = {"content-encoding": "gzip"}
+    body = httpx.ByteStream(b"not a gzip file")
+    with pytest.raises(ApiError):
+        call(client_for(lambda request: httpx.Response(200, headers=headers, stream=body)))
 
 
 def test_feedback_and_delete_pass_on_the_visitors_address():
@@ -63,8 +72,8 @@ def test_feedback_and_delete_pass_on_the_visitors_address():
 
 def test_the_page_shows_an_error_when_the_stream_ends_without_a_reply(monkeypatch):
     testing = pytest.importorskip("streamlit.testing.v1")  # Streamlit is an optional extra
-    only_a_step = [("step", {"node": "route"})]
-    monkeypatch.setattr(ApiClient, "stream_chat", lambda *args: iter(only_a_step))
+    no_reply = [("step", {"node": "route"}), ("ping", {})]
+    monkeypatch.setattr(ApiClient, "stream_chat", lambda *args: iter(no_reply))
 
     page = testing.AppTest.from_file("../src/isaac_says/ui/streamlit_app.py", default_timeout=30)
     page.run().chat_input[0].set_value("hello").run()

@@ -77,12 +77,12 @@ class ApiClient:
         self._http = client or httpx.Client(base_url=base_url, timeout=120.0)
 
     def _request(self, method: str, path: str, **kwargs):
-        """Send one request and return its JSON (None if empty). Every failure is an ApiError."""
+        """Send one request and return its JSON. Every failure is an ApiError."""
         try:
             response = self._http.request(method, path, **kwargs)
             _raise_for_error(response)
-            return response.json() if response.content else None
-        except httpx.TransportError as error:
+            return None if response.status_code == 204 else response.json()  # 204 has no body
+        except httpx.HTTPError as error:
             raise ApiError(UNREACHABLE) from error
         except ValueError as error:  # the body is not JSON
             raise ApiError(UNREADABLE) from error
@@ -103,7 +103,7 @@ class ApiClient:
                     if event == "error":
                         raise ApiError(data.get("detail", "Something went wrong."))
                     yield event, data
-        except httpx.TransportError as error:
+        except httpx.HTTPError as error:
             raise ApiError(UNREACHABLE) from error
 
     def delete_thread(self, thread_id: str, client_ip: str | None = None) -> None:

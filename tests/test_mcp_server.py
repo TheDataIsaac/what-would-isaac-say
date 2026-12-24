@@ -17,8 +17,10 @@ def test_searches_share_one_index(monkeypatch):
     monkeypatch.setattr("isaac_says.retrieval.embeddings.make_embeddings", lambda settings: None)
     mcp_server._index.cache_clear()
 
-    mcp_server.search_posts("dual axis charts")
-    mcp_server.search_posts("treemaps")
-    mcp_server._index.cache_clear()  # so no other test gets the fake index
+    try:
+        mcp_server.search_posts("dual axis charts")
+        mcp_server.search_posts("treemaps")
+    finally:
+        mcp_server._index.cache_clear()  # so no other test gets the fake index
 
     assert len(opened) == 1

@@ -116,7 +116,7 @@ def handle_message(message: str) -> None:
                 ):
                     if event == "step":
                         status.update(label=STEP_LABELS.get(data["node"], "Working..."))
-                    else:
+                    elif event == "reply":
                         final = data
                 if final is None:  # the connection closed before the reply arrived
                     raise ApiError("The reply was cut off. Please try again.")
