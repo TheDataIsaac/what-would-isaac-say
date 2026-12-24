@@ -1,4 +1,5 @@
-"""Tests for the streamed chat endpoint. A fake agent replies, so no API key or network is needed."""
+"""Tests for the streamed chat endpoint and the browser (CORS) rules. A fake agent replies, so no
+API key or network is needed."""
 
 import asyncio
 from types import SimpleNamespace
@@ -11,7 +12,7 @@ from isaac_says.api.limiter import SlidingWindowLimiter
 from isaac_says.api.main import create_app
 from isaac_says.api.routes import chat
 from isaac_says.api.schemas import ChatRequest
-from isaac_says.config import Settings
+from isaac_says.config import Settings, get_settings
 from isaac_says.db.repository import Repository
 from isaac_says.db.session import init_db, make_engine, make_session_factory
 from isaac_says.domain.replies import ChitchatReply
@@ -84,3 +85,16 @@ def test_stream_sends_the_steps_then_one_reply(client):
     }
     rating = {"request_id": reply["request_id"], "rating": 1}
     assert client.post("/feedback", json=rating).status_code == 201
+
+
+def test_a_browser_may_delete_a_conversation(client):
+    """Browsers ask with an OPTIONS request first, and only send the DELETE if it is allowed."""
+    response = client.options(
+        "/chat/thread-1",
+        headers={
+            "Origin": get_settings().cors_origins[0],
+            "Access-Control-Request-Method": "DELETE",
+        },
+    )
+    assert response.status_code == 200
+    assert "DELETE" in response.headers["Access-Control-Allow-Methods"]

@@ -33,7 +33,7 @@ def reset_conversation() -> None:
     """Start again, and delete the old conversation from the server."""
     if st.session_state.thread_id:
         with contextlib.suppress(ApiError):
-            client.delete_thread(st.session_state.thread_id)
+            client.delete_thread(st.session_state.thread_id, visitor_address())
     st.session_state.history = []
     st.session_state.thread_id = None
 
@@ -81,7 +81,7 @@ def send_feedback(request_id: str, key: str) -> None:
     if value is not None:
         # If sending fails, carry on with the conversation.
         with contextlib.suppress(ApiError):
-            client.send_feedback(request_id, 1 if value == 1 else -1)
+            client.send_feedback(request_id, 1 if value == 1 else -1, visitor_address())
 
 
 def render_history() -> None:
@@ -118,6 +118,8 @@ def handle_message(message: str) -> None:
                         status.update(label=STEP_LABELS.get(data["node"], "Working..."))
                     else:
                         final = data
+                if final is None:  # the connection closed before the reply arrived
+                    raise ApiError("The reply was cut off. Please try again.")
                 status.update(label="Done", state="complete")
         except ApiError as error:
             st.error(str(error))
