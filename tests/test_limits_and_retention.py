@@ -1,4 +1,5 @@
-"""Offline tests for the daily cap, the health check and conversation cleanup. No model is called."""
+"""Offline tests for the daily cap, the rate limiter, the question queue, the health check and
+conversation cleanup. No model is called."""
 
 import asyncio
 from datetime import UTC, datetime, timedelta
@@ -12,10 +13,11 @@ from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
 
 from isaac_says.agent.service import TurnResult
+from isaac_says.api import limiter as limiter_module
 from isaac_says.api.limiter import SlidingWindowLimiter
 from isaac_says.api.routes import chat, meta
 from isaac_says.config import Settings
-from isaac_says.db.repository import Repository
+from isaac_says.db.repository import Repository, question_key
 from isaac_says.db.retention import delete_stale_threads, purge_stale_threads, stale_thread_ids
 from isaac_says.db.session import init_db, make_engine, make_session_factory
 from isaac_says.domain.models import RawPost
@@ -107,6 +109,46 @@ def test_an_invalid_request_does_not_use_up_the_daily_cap(tmp_path):
     assert client.post("/chat", json={"message": "hello"}).status_code == 200  # uses the one place
     assert client.post("/chat", json={"message": "hello"}).status_code == 429
     asyncio.run(engine.dispose())
+
+
+# The rate limiter
+
+
+def test_rate_limiter_forgets_visitors_who_left(monkeypatch):
+    """Otherwise every address that ever called the API would stay in memory."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(limiter_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    limiter = SlidingWindowLimiter(limit=1, window=60)
+
+    for n in range(100):
+        limiter.check(f"10.0.0.{n}")
+    clock.now += 30
+    limiter.check("recent")
+    clock.now += 31  # the first 100 are now older than the window, "recent" is not
+    limiter.check("new")
+
+    assert set(limiter._hits) == {"recent", "new"}
+    assert limiter.check("recent") == 29  # the cleanup did not reset its limit
+
+
+# The question queue
+
+
+def test_a_message_with_no_words_is_not_saved_as_a_question(tmp_path):
+    async def run():
+        engine = make_engine(f"sqlite+aiosqlite:///{(tmp_path / 'app.db').as_posix()}")
+        await init_db(engine)
+        repo = Repository(make_session_factory(engine))
+        ids = [await repo.record_open_question(q) for q in ("???", "...", "Why?")]
+        saved = [row.question for row in await repo.list_questions()]
+        await engine.dispose()
+        return ids, saved
+
+    assert question_key("???") == ""
+    ids, saved = asyncio.run(run())
+    assert ids[:2] == [None, None]
+    assert ids[2] is not None
+    assert saved == ["Why?"]
 
 
 # The health check

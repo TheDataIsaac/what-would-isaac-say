@@ -36,6 +36,17 @@ def _posts() -> dict[str, RawPost]:
     return {p.slug: p for p in load_snapshot(get_settings().snapshot_path)}
 
 
+@lru_cache
+def _index():
+    """Open the search index once, on the first search."""
+    # Imported here, so list_posts and get_post work without an OpenAI key or a search index.
+    from isaac_says.retrieval.embeddings import make_embeddings
+    from isaac_says.retrieval.index import VectorIndex
+
+    settings = get_settings()
+    return VectorIndex(settings.chroma_dir, make_embeddings(settings))
+
+
 @mcp.tool()
 def list_posts(tag: str | None = None, limit: int = 20) -> list[dict]:
     """List newsletter posts, newest first. Optionally filter by a tag such as 'Dashboard'."""
@@ -79,12 +90,6 @@ def search_posts(query: str, k: int = 5) -> list[dict]:
     Use it for questions like 'what does Isaac say about dual axis charts?'. It needs the search
     index (run `isaac-says ingest` first) and an OpenAI key.
     """
-    # Imported here, so list_posts and get_post work without an OpenAI key or a search index.
-    from isaac_says.retrieval.embeddings import make_embeddings
-    from isaac_says.retrieval.index import VectorIndex
-
-    settings = get_settings()
-    index = VectorIndex(settings.chroma_dir, make_embeddings(settings))
     return [
         {
             "score": r.score,
@@ -94,7 +99,7 @@ def search_posts(query: str, k: int = 5) -> list[dict]:
             "slug": r.chunk.post_slug,
             "text": r.chunk.text,
         }
-        for r in index.search(query, max(1, min(k, 20)))
+        for r in _index().search(query, max(1, min(k, 20)))
     ]
 
 

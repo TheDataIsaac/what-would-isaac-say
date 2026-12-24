@@ -36,13 +36,18 @@ class Repository:
         self._session_factory = session_factory
 
     # The question queue
-    async def record_open_question(self, question: str) -> int:
+    async def record_open_question(self, question: str) -> int | None:
         """Save a question we could not answer, or add one to its count if it is already saved.
 
         The count goes up with a single UPDATE in the database. Reading the number and writing it
         back from Python would lose counts when two visitors ask at the same moment.
+
+        Returns the question's id, or None for a message like "???". It has no words, so there is
+        nothing for Isaac to answer, and all such messages would share one empty key.
         """
         key = question_key(question)
+        if not key:
+            return None
         async with self._session_factory() as session:
             if not await self._bump(session, key):
                 session.add(OpenQuestion(question=question.strip(), question_key=key))

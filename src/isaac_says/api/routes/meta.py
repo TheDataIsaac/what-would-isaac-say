@@ -1,5 +1,7 @@
 """Read-only endpoints about the service and the newsletter it knows."""
 
+import asyncio
+
 from fastapi import APIRouter, Depends, Query, Response, status
 
 import isaac_says
@@ -15,7 +17,8 @@ async def health(
 ) -> HealthResponse:
     """503 until an ingest has finished, so a container with an empty or half-built index is not
     reported healthy (every question would get "not covered")."""
-    chunks = resources.index.count()
+    # Counting reads from disk, so it runs in a thread and does not block other requests.
+    chunks = await asyncio.to_thread(resources.index.count)
     ready = chunks > 0 and resources.settings.index_ready_path.exists()
     if not ready:
         response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
