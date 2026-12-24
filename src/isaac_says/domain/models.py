@@ -8,6 +8,9 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 # Where a chunk came from: a newsletter post, or an answer Isaac wrote in the admin queue.
 SourceType = Literal["post", "isaac_answer"]
 
+# The longest message a visitor can send. Enough for a detailed description of a dashboard.
+MAX_MESSAGE_CHARS = 4000
+
 
 class RawPost(BaseModel):
     """A newsletter post from the Substack API, with only the fields we use."""

@@ -23,9 +23,8 @@ from isaac_says.agent.schemas import (
 from isaac_says.agent.state import AgentState
 from isaac_says.agent.style import clean_prose
 from isaac_says.agent.verify import locate_quote
-from isaac_says.api.schemas import MAX_MESSAGE_CHARS
 from isaac_says.config import Settings
-from isaac_says.domain.models import RetrievedChunk
+from isaac_says.domain.models import MAX_MESSAGE_CHARS, RetrievedChunk
 from isaac_says.domain.replies import (
     AnswerReply,
     ChitchatReply,
@@ -64,8 +63,12 @@ def _transcript(
 
 
 def _review_transcript(state: AgentState) -> str:
-    """The conversation for a review, with full messages so no detail of the work is lost."""
-    return _transcript(state["messages"], limit=10, max_chars=MAX_MESSAGE_CHARS)
+    """The conversation for a review, with full messages so no detail of the work is lost.
+
+    It starts after the last newsletter question, so that question is not read as the user's work.
+    """
+    messages = state["messages"][state.get("review_start", 0) :]
+    return _transcript(messages, limit=10, max_chars=MAX_MESSAGE_CHARS)
 
 
 def _standalone_question(state: AgentState) -> str:
@@ -131,9 +134,17 @@ class AgentNodes:
         """Decide what kind of message it is, and clear the values left from the last turn."""
         text = _last_user_text(state)
         decision = await self.llm.structured(Route, prompts.ROUTER, text)
+        # At this point state["intent"] is still the last turn's. If that turn was a question, a
+        # review starts at this message. If not, the start stays where it was, so "I changed the
+        # chart, is it better now?" is still read together with the review it continues.
+        review_start = state.get("review_start", 0)
+        if state.get("intent") == "question":
+            review_start = len(state["messages"]) - 1
         return {
             "intent": decision.intent,
+            "review_start": review_start,
             "clarifications": 0,
+            "pending_question": "",
             "queries": [],
             "candidates": [],
             "relevant": [],

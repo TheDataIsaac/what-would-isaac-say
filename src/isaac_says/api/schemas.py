@@ -5,9 +5,9 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from isaac_says.domain.models import MAX_MESSAGE_CHARS
 from isaac_says.domain.replies import Reply
 
-MAX_MESSAGE_CHARS = 4000  # enough for a detailed description of a dashboard
 THREAD_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 
 

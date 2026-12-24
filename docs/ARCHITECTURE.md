@@ -109,6 +109,8 @@ flowchart TD
   effects.
 * **Reviews** search once per aspect of the user's work and merge the results. A single blended
   query finds only the most obvious principle.
+  They read only the messages after the last newsletter question (`review_start` in the state), so
+  an earlier question is not mistaken for the user's work.
 
 ## Data, and where each piece lives
 
