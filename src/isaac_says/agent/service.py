@@ -100,7 +100,7 @@ class ChatService:
         return await self._read_result(thread_id, started, usage)
 
     async def stream_turn(self, thread_id: str | None, message: str) -> AsyncIterator[dict]:
-        """Yield a "step" event as each step finishes, then one "reply" event with the answer."""
+        """Yield a "step" event as each step finishes, then one "reply" event with the result."""
         thread_id = thread_id or uuid.uuid4().hex
         started = time.perf_counter()
         payload = await self._payload(thread_id, message)
@@ -114,15 +114,4 @@ class ChatService:
                         yield {"type": "step", "node": node}
         usage = self._usage_from(usage_callback.usage_metadata)
         result = await self._read_result(thread_id, started, usage)
-        yield {
-            "type": "reply",
-            "thread_id": result.thread_id,
-            "reply": result.reply.model_dump(mode="json"),
-            "latency_ms": result.latency_ms,
-            "intent": result.intent,
-            "usage": {
-                "input_tokens": result.usage.input_tokens,
-                "output_tokens": result.usage.output_tokens,
-                "cost_usd": result.usage.cost_usd,
-            },
-        }
+        yield {"type": "reply", "result": result}

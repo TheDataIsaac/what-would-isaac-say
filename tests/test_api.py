@@ -1,0 +1,86 @@
+"""Tests for the streamed chat endpoint. A fake agent replies, so no API key or network is needed."""
+
+import asyncio
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from isaac_says.agent.service import TurnResult, Usage
+from isaac_says.api.limiter import SlidingWindowLimiter
+from isaac_says.api.main import create_app
+from isaac_says.api.routes import chat
+from isaac_says.api.schemas import ChatRequest
+from isaac_says.config import Settings
+from isaac_says.db.repository import Repository
+from isaac_says.db.session import init_db, make_engine, make_session_factory
+from isaac_says.domain.replies import ChitchatReply
+from isaac_says.ui.client import parse_sse
+
+
+class FakeChat:
+    async def stream_turn(self, thread_id, message):
+        yield {"type": "step", "node": "route"}
+        result = TurnResult(
+            thread_id="thread-1",
+            reply=ChitchatReply(text="Hello"),
+            latency_ms=12,
+            usage=Usage(input_tokens=100, output_tokens=20, cost_usd=0.001),
+            intent="chitchat",
+        )
+        yield {"type": "reply", "result": result}
+
+
+@pytest.fixture
+def resources(tmp_path):
+    settings = Settings(_env_file=None, data_dir=tmp_path)
+    engine = make_engine(settings.app_db_url)
+    asyncio.run(init_db(engine))
+    yield SimpleNamespace(
+        settings=settings,
+        chat=FakeChat(),
+        repo=Repository(make_session_factory(engine)),
+        limiter=SlidingWindowLimiter(100),
+    )
+    asyncio.run(engine.dispose())
+
+
+@pytest.fixture
+def client(resources):
+    app = create_app()
+    app.state.resources = resources  # the real startup is skipped, because it needs an OpenAI key
+    return TestClient(app)
+
+
+def test_a_streamed_reply_can_be_rated_the_moment_it_arrives(resources):
+    """The turn is saved before the reply is sent, so feedback on it is never "unknown"."""
+
+    async def rate_on_arrival() -> bool:
+        request = SimpleNamespace(state=SimpleNamespace(request_id="request-1"))
+        response = await chat.chat_stream(ChatRequest(message="hello"), request, resources)
+        async for event in response.body_iterator:
+            if event.startswith("event: reply"):
+                # Returning here stops reading the stream, like a visitor who closes the page.
+                return await resources.repo.add_feedback("request-1", 1, None)
+        return False
+
+    assert asyncio.run(rate_on_arrival()) is True
+    stats = asyncio.run(resources.repo.stats())
+    assert (stats.total_queries, stats.total_cost_usd) == (1, 0.001)
+
+
+def test_stream_sends_the_steps_then_one_reply(client):
+    response = client.post("/chat/stream", json={"message": "hello"})
+    (step_name, step), (reply_name, reply) = parse_sse(response.text.splitlines())
+
+    assert (step_name, step) == ("step", {"node": "route"})
+    assert reply_name == "reply"
+    assert reply == {
+        "type": "reply",
+        "thread_id": "thread-1",
+        "reply": {"kind": "chitchat", "text": "Hello"},
+        "latency_ms": 12,
+        "request_id": response.headers["X-Request-ID"],
+    }
+    rating = {"request_id": reply["request_id"], "rating": 1}
+    assert client.post("/feedback", json=rating).status_code == 201

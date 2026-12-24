@@ -91,11 +91,18 @@ async def chat_stream(
                 if event["type"] == "step":
                     yield _sse("step", {"node": event["node"]})
                 else:
-                    usage = event.pop("usage")
-                    intent = event.pop("intent")
-                    payload = {**event, "request_id": request_id}
+                    result = event["result"]
+                    # Save the turn before sending the reply. The visitor can rate it the moment
+                    # it arrives, and nothing after the last yield runs if they close the page.
+                    await _log_turn(resources, request_id, result)
+                    payload = {
+                        "type": "reply",
+                        "thread_id": result.thread_id,
+                        "reply": result.reply.model_dump(mode="json"),
+                        "latency_ms": result.latency_ms,
+                        "request_id": request_id,
+                    }
                     yield _sse("reply", payload)
-                    await _log_stream_turn(resources, request_id, event, intent, usage)
         except Exception:
             log.exception("Streaming chat failed")
             yield _sse("error", {"detail": "Something went wrong. Please try again."})
@@ -105,24 +112,6 @@ async def chat_stream(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},  # no proxy buffering
     )
-
-
-async def _log_stream_turn(
-    resources: Resources, request_id: str, event: dict, intent: str, usage: dict
-) -> None:
-    try:
-        await resources.repo.log_query(
-            request_id=request_id,
-            thread_id=event["thread_id"],
-            intent=intent,
-            outcome=event["reply"]["kind"],
-            latency_ms=event["latency_ms"],
-            input_tokens=usage["input_tokens"],
-            output_tokens=usage["output_tokens"],
-            cost_usd=usage["cost_usd"],
-        )
-    except Exception:
-        log.exception("Could not write the query log")
 
 
 @router.post("/feedback", status_code=status.HTTP_201_CREATED, summary="Rate a reply")
