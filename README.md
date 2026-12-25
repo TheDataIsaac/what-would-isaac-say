@@ -10,7 +10,7 @@ decline questions late in the day; conversations are stored, so please keep them
 
 ## At a glance
 
-- **Live deployment and controls:** multi-stage Docker build (non-root `app` user, healthchecks) and `docker-compose.prod.yml` behind Caddy HTTPS, with loopback-only API binding, timing-safe `X-API-Key` admin auth, per-IP rate limiting (20/min default) and a daily question cap (300/day default, under $0.25/day).
+- **Live deployment and controls:** multi-stage Docker build (non-root `app` user, healthchecks) and `docker-compose.prod.yml` behind Caddy HTTPS, with loopback-only API binding, timing-safe `X-API-Key` admin auth, per-IP rate limiting (20/min default) and a daily question cap (300/day default, about $0.25/day).
 - **MCP server and tracing:** built-in stdio MCP server (`uv run isaac-says mcp`) exposing `list_posts`, `get_post`, `search_posts` and `post://{slug}`, plus step-level Langfuse tracing (tokens, cost and latency per turn).
 - **Automated checks:** offline `pytest` suite (`tests/`) and `ruff` lint/format checks running in GitHub Actions CI on every push and pull request.
 - **Measured performance (`gpt-5.6-luna`):** 48 of 50 near-topic refusals and 97% judge pass (288 of 297) on 14 December 2026, across 5 runs of 88 questions. $0.084 per 100 questions, 6.9s median and 8.4s p90 reply time in the 25 November model comparison.
@@ -107,7 +107,7 @@ Details, including the full graph and the life of one request, are in [docs/ARCH
 | Web interface | Streamlit, talking to the API over HTTP only | `ui/` |
 | Tracing | Langfuse, through its LangChain callback (optional, on when keys are set) | `agent/tracing.py` |
 | Code quality | ruff (lint and format), pytest, GitHub Actions CI | `tests/`, `.github/` |
-| Deployment | Multi-stage Dockerfile, compose files, Caddy for HTTPS, non-root user, healthchecks, spend caps | root, `deploy/` |
+| Deployment | Multi-stage Dockerfile, compose files, Caddy for HTTPS, non-root user, healthchecks, daily question cap | root, `deploy/` |
 
 ## Project layout
 
@@ -197,10 +197,14 @@ Every other step still runs with reasoning off.
 | Refuse near-topic questions | 45/50 | 50/50 | 93% to 100% |
 | Review a piece of work | 30/30 | 30/30 | 89% to 100% |
 
-The judge passed 292 of 301 answers before and 290 of 297 after (97% and 98%). In those November
-runs the clear gain was "How should I prepare for a data analyst job interview?", which was
-answered 5 times out of 5 before and refused 5 times out of 5 after. The one-question gain on
-newsletter questions is within the noise.
+The whole near-topic gain, 45/50 to 50/50, comes from one question. That group is 10 questions
+asked 5 times each, and "How should I prepare for a data analyst job interview?" was answered 5
+times out of 5 before and refused 5 times out of 5 after. Counted by question, that is 9 of 10
+before and 10 of 10 after. The 95% ranges count every repeat as a separate result, so they look
+tighter than 10 questions can support.
+
+The judge passed 292 of 301 answers before and 290 of 297 after (97% and 98%). The one extra
+correct reply on newsletter questions is within the noise.
 
 The single run on 10 November missed two newsletter questions. Over five runs in November, one of
 them (`in_scope-022`) failed 4 times out of 5 and the other (`in_scope-033`) never failed, so a
@@ -242,7 +246,7 @@ both times. The current model answered that question in all five November runs b
 * **One author, 60 posts.** The assistant is only as broad as the newsletter. That is the design, but it means many questions get an honest "not covered".
 * **Quotes are verified, the sentences around them are not.** Code guarantees the quotes are real. It cannot check that the sentences around them are faithful to the post. The evaluation's judge measures this instead: 2 to 3% of answers add something the excerpts don't say, usually a small example or an advice point stretched to a new situation.
 * **The evidence check can still flip.** For the same question and the same six excerpts, the step that decides whether the excerpts are enough says yes on one try and no on the next. "How should I present mixed results…" was refused 4 times out of 5 with reasoning off and 3 times out of 5 with low reasoning, though one of Isaac's posts covers exactly that. Medium reasoning made it refuse more often, and rewording the prompt made reviews start failing, so neither is in.
-* **Response time is slow for a chat.** A reply usually takes around 8 to 13 seconds, because it makes four to five model calls one after another, and the provider sometimes stalls. Searching while routing, and skipping the grader when the top score is very high, are the obvious next optimisations.
+* **Response time is slow for a chat.** In the 25 November comparison the median reply took 6.9 seconds and 1 in 10 took longer than 8.4, because each reply makes four to five model calls one after another. The provider also stalls sometimes. Searching while routing, and skipping the grader when the top score is very high, are the obvious next optimisations.
 * **Substack's API is undocumented.** It could change. The snapshot keeps the project running if it does.
 * **Conversations are stored.** Every message in a thread, including work submitted for review, is
   kept in a local SQLite file so follow-ups work. Clients can delete a thread

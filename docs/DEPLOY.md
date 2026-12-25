@@ -18,7 +18,7 @@ Anyone who finds the site can spend your money, so set limits first.
 2. The app has its own caps: `RATE_LIMIT_PER_MINUTE` (per visitor, default 20) and
    `DAILY_QUESTION_LIMIT` (all visitors together, default 300, `0` turns it off). A turn is counted
    when it starts, so one that fails or that the visitor cuts off still counts. At about $0.0008
-   a question, 300 questions a day is under $0.25.
+   a question, 300 questions a day is about $0.25.
 
 ## 1. Create the server
 

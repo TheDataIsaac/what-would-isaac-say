@@ -1,4 +1,7 @@
-"""Checks the judge against a person's grades. The judge is a model, so it can be wrong too.
+"""Checks the judge against a second set of grades. The judge is a model, so it can be wrong too.
+
+The grades saved in judge_check.csv came from a second model, not a person (see the README).
+To replace them with your own:
 
 1. `uv run python evals/check_judge.py sample` picks 30 judged answers from the last run
    (evals/output/replies.jsonl) and writes them to evals/judge_check.csv.
