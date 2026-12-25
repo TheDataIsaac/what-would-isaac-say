@@ -76,8 +76,8 @@ class SubstackClient:
             # to a cursor-paginated {"posts": [...], "nextCursor": "..."} object.
             if isinstance(page, dict):
                 rows = page.get("posts")
-                if not isinstance(rows, list) or not rows:
-                    break
+                if not isinstance(rows, list):
+                    raise ValueError(f"Unexpected archive response, keys: {sorted(page)}")
                 next_cursor = page.get("nextCursor")
             elif isinstance(page, list):
                 rows = page
@@ -85,12 +85,16 @@ class SubstackClient:
                     break
                 next_cursor = None
             else:
-                break
+                raise ValueError(f"Unexpected archive response: {type(page).__name__}")
 
+            found_before = len(slugs)
             for row in rows:
                 if row["id"] not in seen:  # the same post can appear on two pages
                     seen.add(row["id"])
                     slugs.append(row["slug"])
+
+            if rows and len(slugs) == found_before:
+                break  # a page with nothing new means the server is repeating itself
 
             if isinstance(page, dict):
                 if (
@@ -104,6 +108,8 @@ class SubstackClient:
             else:
                 offset += PAGE_SIZE
 
+        if not slugs:
+            raise ValueError("Substack returned no posts, so the saved snapshot is left alone")
         log.info("Found %d posts in the archive", len(slugs))
         return slugs
 
