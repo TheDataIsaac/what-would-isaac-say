@@ -201,7 +201,11 @@ class AgentNodes:
     async def retrieve(self, state: AgentState):
         is_review = state["intent"] == "review"
         k = self.settings.review_top_k if is_review else self.settings.retrieval_top_k
-        batches = await asyncio.gather(*(self.retriever.asearch(q, k) for q in state["queries"]))
+        queries = state["queries"]
+        if len(queries) > 1 and hasattr(self.retriever, "asearch_many"):
+            batches = await self.retriever.asearch_many(queries, k)
+        else:
+            batches = await asyncio.gather(*(self.retriever.asearch(q, k) for q in queries))
         # Combine the results, keeping each chunk once with its best score.
         best: dict[str, RetrievedChunk] = {}
         for result in (r for batch in batches for r in batch):

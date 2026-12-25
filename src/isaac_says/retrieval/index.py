@@ -18,6 +18,7 @@ BATCH_SIZE = 100  # chunks per embedding request
 
 class VectorIndex:
     def __init__(self, persist_dir: Path, embeddings: Embeddings) -> None:
+        self._embeddings = embeddings
         self._store = Chroma(
             collection_name=COLLECTION_NAME,
             embedding_function=embeddings,
@@ -67,6 +68,45 @@ class VectorIndex:
             for doc, distance in results
         ]
 
+    def search_many(self, queries: Sequence[str], k: int) -> list[list[RetrievedChunk]]:
+        """Search several queries in one batched embedding call and one Chroma query."""
+        if not queries:
+            return []
+        if len(queries) == 1:
+            return [self.search(queries[0], k)]
+        total = self.count()
+        if total == 0:
+            return [[] for _ in queries]
+        vectors = self._embeddings.embed_documents(list(queries))
+        raw = self._store._collection.query(
+            query_embeddings=vectors,
+            n_results=min(k, total),
+            include=["metadatas", "distances"],
+        )
+        ids_list = raw.get("ids") or []
+        metas_list = raw.get("metadatas") or []
+        dists_list = raw.get("distances") or []
+        batches: list[list[RetrievedChunk]] = []
+        for ids, metas, dists in zip(ids_list, metas_list, dists_list, strict=True):
+            batches.append(
+                [
+                    RetrievedChunk(
+                        chunk=Chunk.from_metadata(
+                            chunk_id=chunk_id or "",
+                            text=meta["text"],
+                            meta=meta,
+                        ),
+                        score=round(1.0 - distance, 4),
+                    )
+                    for chunk_id, meta, distance in zip(ids, metas, dists, strict=True)
+                ]
+            )
+        return batches
+
     async def asearch(self, query: str, k: int) -> list[RetrievedChunk]:
         """Same as search, but runs in a separate thread so the server is not blocked."""
         return await asyncio.to_thread(self.search, query, k)
+
+    async def asearch_many(self, queries: Sequence[str], k: int) -> list[list[RetrievedChunk]]:
+        """Same as search_many, run off the event loop."""
+        return await asyncio.to_thread(self.search_many, list(queries), k)
