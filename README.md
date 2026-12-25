@@ -10,7 +10,7 @@ decline questions late in the day; conversations are stored, so please keep them
 
 ## At a glance
 
-- **Live deployment and controls:** multi-stage Docker build (non-root `app` user, healthchecks) and `docker-compose.prod.yml` behind Caddy HTTPS, with loopback-only API binding, timing-safe `X-API-Key` admin auth, per-IP rate limiting (20/min default) and a daily question cap (300/day default, about $0.25/day).
+- **Live deployment and controls:** multi-stage Docker build (non-root `app` user, healthchecks) and `docker-compose.prod.yml` behind Caddy HTTPS, with loopback-only API binding, timing-safe `X-API-Key` admin auth (separate 60/min admin limiter), per-IP rate limiting (20/min default, IPv6 `/64` grouped), per-visitor daily turn cap (30/day default, stored as daily-salted hashes and pruned after each UTC day) and a site-wide daily question cap (300/day default, about $0.25/day).
 - **MCP server and tracing:** built-in stdio MCP server (`uv run isaac-says mcp`) exposing `list_posts`, `get_post`, `search_posts` and `post://{slug}`, plus step-level Langfuse tracing (tokens, cost and latency per turn).
 - **Automated checks:** offline `pytest` suite (`tests/`) and `ruff` lint/format checks running in GitHub Actions CI on every push and pull request.
 - **Measured performance (`gpt-5.6-luna`):** 48 of 50 near-topic refusals and 97% judge pass (288 of 297) on 14 December 2026, across 5 runs of 88 questions. $0.084 per 100 questions, 6.9s median and 8.4s p90 reply time in the 25 November model comparison.

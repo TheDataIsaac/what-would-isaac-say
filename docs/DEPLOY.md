@@ -15,7 +15,9 @@ can host several apps, so the setup has two parts:
 Anyone who finds the site can spend your money, so set limits first.
 
 1. In the OpenAI dashboard, set a **monthly spend limit** you are comfortable losing.
-2. The app has its own caps: `RATE_LIMIT_PER_MINUTE` (per visitor, default 20) and
+2. The app has its own caps: `RATE_LIMIT_PER_MINUTE` (per visitor, default 20),
+   `ADMIN_RATE_LIMIT_PER_MINUTE` (separate allowance for `/admin/*`, default 60),
+   `MAX_DAILY_TURNS_PER_IP` (per visitor per UTC day, default 30, `0` turns it off) and
    `DAILY_QUESTION_LIMIT` (all visitors together, default 300, `0` turns it off). A turn is counted
    when it starts, so one that fails or that the visitor cuts off still counts. At about $0.0008
    a question, 300 questions a day is about $0.25.

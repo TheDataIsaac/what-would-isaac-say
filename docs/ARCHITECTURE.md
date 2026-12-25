@@ -130,10 +130,14 @@ flowchart TD
 * **Stalled model requests:** short timeouts with retries (see `agent/llm.py`). Stalls of 40 to 60
   seconds were observed in roughly 10 to 25 percent of requests; a short timeout reduces each to a
   few seconds.
-* **Admin endpoints:** require an `X-API-Key` header, compared in constant time. With no key
-  configured they return `503`, so they fail closed.
-* **Rate limiting:** a sliding window per client address, because every chat costs real money.
-  It lives in memory, so it suits one server process. Several servers would need Redis.
+* **Admin endpoints:** require an `X-API-Key` header, compared in constant time, and have their
+  own sliding-window rate limit (`ADMIN_RATE_LIMIT_PER_MINUTE`, default 60/min) separate from chat.
+  With no key configured they return `503`, so they fail closed.
+* **Rate limiting and daily caps:** a bounded in-memory sliding window per visitor
+  (`RATE_LIMIT_PER_MINUTE`, default 20/min, grouping IPv6 addresses by `/64`), plus per-visitor
+  (`MAX_DAILY_TURNS_PER_IP`, default 30/day) and site-wide (`DAILY_QUESTION_LIMIT`, default
+  300/day) daily caps, because every chat costs real money. The in-memory window suits one server
+  process; several servers would need Redis.
 * **Secrets:** read from the environment by `config.py` and stored as `SecretStr`, so they do not
   appear in logs. `.env` is ignored by git and by the Docker build.
 * **Privacy and retention:** what is stored, and where.
@@ -147,6 +151,9 @@ flowchart TD
     answered, stored in resolved form, and the reply tells the user. Review descriptions are never
     copied into the queue or the usage log.
   * The usage log records timing, token counts and outcome, not message text.
+  * *Per-visitor daily turn counts* (`daily_client_usage` in `data/app.db`) store only a
+    daily-salted SHA-256 hash (`day:normalized_ip`) and a counter, never raw IP addresses. Rows
+    from earlier UTC days are pruned automatically on write.
 
 ## What would change to scale it up
 

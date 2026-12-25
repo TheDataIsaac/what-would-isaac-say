@@ -1,6 +1,6 @@
 """The things the API creates once at startup (agent, search index, database) and shares."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fastapi import Request
 
@@ -20,6 +20,7 @@ class Resources:
     repo: Repository
     limiter: SlidingWindowLimiter
     posts: list[PostSummary]
+    admin_limiter: SlidingWindowLimiter = field(default_factory=lambda: SlidingWindowLimiter(60))
 
 
 def get_resources(request: Request) -> Resources:

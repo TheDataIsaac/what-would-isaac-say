@@ -1,15 +1,24 @@
 """Every database read and write happens here."""
 
+import hashlib
 import re
 from dataclasses import dataclass
 from datetime import datetime
+from typing import Literal
 
-from sqlalchemy import case, func, select, update
+from sqlalchemy import case, delete, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from isaac_says.db.models import DailyUsage, Feedback, OpenQuestion, QueryLog, utcnow
+from isaac_says.db.models import (
+    DailyClientUsage,
+    DailyUsage,
+    Feedback,
+    OpenQuestion,
+    QueryLog,
+    utcnow,
+)
 
 
 def question_key(question: str) -> str:
@@ -31,9 +40,15 @@ class Stats:
     thumbs_down: int
 
 
+def client_day_hash(day: str, client: str) -> str:
+    """Hash a visitor's normalized IP with the UTC date so raw IPs are never stored on disk."""
+    return hashlib.sha256(f"{day}:{client}".encode()).hexdigest()
+
+
 class Repository:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
+        self._last_pruned_day: str | None = None
 
     # The question queue
     async def record_open_question(self, question: str) -> int | None:
@@ -131,25 +146,76 @@ class Repository:
             )
             await session.commit()
 
-    async def reserve_turn(self, day: str, limit: int) -> bool:
-        """Count one chat turn against the day's limit. Returns False once the limit is reached.
+    async def reserve_turn_status(
+        self,
+        day: str,
+        limit: int,
+        *,
+        client: str | None = None,
+        client_limit: int = 0,
+    ) -> Literal["ok", "client_limit", "global_limit"]:
+        """Count one chat turn against the per-visitor and global daily limits.
 
-        This runs before the agent, so a turn counts even if it fails or the visitor disconnects.
-        The check and the count are a single UPDATE, so requests that arrive together can't all
-        read "under the limit" and all go through.
+        Both checks run in one transaction so a refused turn never uses up either quota.
+        Passing 0 for either limit disables that cap. Returns which cap tripped, or "ok".
         """
+        should_prune = client is not None and client_limit > 0 and self._last_pruned_day != day
         async with self._session_factory() as session:
-            # Make sure today's row exists. The app database is SQLite (see config.app_db_url).
-            await session.execute(
-                sqlite_insert(DailyUsage).values(day=day, turns=0).on_conflict_do_nothing()
-            )
-            result = await session.execute(
-                update(DailyUsage)
-                .where(DailyUsage.day == day, DailyUsage.turns < limit)
-                .values(turns=DailyUsage.turns + 1)
-            )
+            if should_prune:
+                await session.execute(delete(DailyClientUsage).where(DailyClientUsage.day < day))
+
+            if client is not None and client_limit > 0:
+                hashed = client_day_hash(day, client)
+                await session.execute(
+                    sqlite_insert(DailyClientUsage)
+                    .values(day=day, client_hash=hashed, turns=0)
+                    .on_conflict_do_nothing()
+                )
+                client_result = await session.execute(
+                    update(DailyClientUsage)
+                    .where(
+                        DailyClientUsage.day == day,
+                        DailyClientUsage.client_hash == hashed,
+                        DailyClientUsage.turns < client_limit,
+                    )
+                    .values(turns=DailyClientUsage.turns + 1)
+                )
+                if client_result.rowcount != 1:
+                    await session.rollback()
+                    return "client_limit"
+
+            if limit > 0:
+                # Make sure today's row exists. The app database is SQLite (see config.app_db_url).
+                await session.execute(
+                    sqlite_insert(DailyUsage).values(day=day, turns=0).on_conflict_do_nothing()
+                )
+                result = await session.execute(
+                    update(DailyUsage)
+                    .where(DailyUsage.day == day, DailyUsage.turns < limit)
+                    .values(turns=DailyUsage.turns + 1)
+                )
+                if result.rowcount != 1:
+                    await session.rollback()
+                    return "global_limit"
+
             await session.commit()
-            return result.rowcount == 1
+            if should_prune:
+                self._last_pruned_day = day
+            return "ok"
+
+    async def reserve_turn(
+        self,
+        day: str,
+        limit: int,
+        *,
+        client: str | None = None,
+        client_limit: int = 0,
+    ) -> bool:
+        """Count one chat turn against the daily limits. Returns False if either limit is reached."""
+        return (
+            await self.reserve_turn_status(day, limit, client=client, client_limit=client_limit)
+            == "ok"
+        )
 
     async def add_feedback(self, request_id: str, rating: int, comment: str | None) -> bool:
         """Save or update feedback for a reply. Returns False if the request_id is not known."""

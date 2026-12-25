@@ -2,6 +2,7 @@
 conversation cleanup. No model is called."""
 
 import asyncio
+import itertools
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -16,7 +17,7 @@ from sqlalchemy import text
 from isaac_says.agent.service import TurnResult
 from isaac_says.api import limiter as limiter_module
 from isaac_says.api.limiter import SlidingWindowLimiter
-from isaac_says.api.routes import chat, meta
+from isaac_says.api.routes import admin, chat, meta
 from isaac_says.config import Settings
 from isaac_says.db.repository import Repository, question_key
 from isaac_says.db.retention import delete_stale_threads, purge_stale_threads, stale_thread_ids
@@ -314,3 +315,221 @@ def test_init_db_migrates_legacy_duplicate_feedback_rows_to_unique_index(tmp_pat
     assert any(idx[1] == "ix_feedback_request_id" and bool(idx[2]) for idx in indexes)
     assert (before_toggle.thumbs_up, before_toggle.thumbs_down) == (1, 0)
     assert (after_toggle.thumbs_up, after_toggle.thumbs_down) == (0, 1)
+
+
+def _make_chat_admin_app(tmp_path, settings: Settings, limiter: SlidingWindowLimiter):
+    engine = make_engine(settings.app_db_url)
+    asyncio.run(init_db(engine))
+    app = FastAPI()
+    counter = itertools.count(1)
+
+    @app.middleware("http")
+    async def add_request_id(request, call_next):
+        request.state.request_id = f"r-{next(counter)}"
+        return await call_next(request)
+
+    app.include_router(chat.router)
+    app.include_router(admin.router)
+    app.state.resources = SimpleNamespace(
+        settings=settings,
+        chat=FakeChat(),
+        repo=Repository(make_session_factory(engine)),
+        limiter=limiter,
+    )
+    return app, engine
+
+
+def test_ipv6_addresses_in_same_64_and_ipv4_mapped_share_rate_limit(tmp_path):
+    settings = Settings(
+        _env_file=None, data_dir=tmp_path, trust_client_ip_header=True, daily_question_limit=0
+    )
+    app, engine = _make_chat_admin_app(tmp_path, settings, SlidingWindowLimiter(2))
+    client = TestClient(app)
+    try:
+        # Three different addresses in the same IPv6 /64 share one bucket of 2/min.
+        assert (
+            client.post(
+                "/chat", json={"message": "one"}, headers={"X-Real-IP": "2001:db8:1:2::1"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/chat", json={"message": "two"}, headers={"X-Real-IP": "2001:db8:1:2::2"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/chat",
+                json={"message": "three"},
+                headers={"X-Real-IP": "2001:db8:1:2:dead:beef::99"},
+            ).status_code
+            == 429
+        )
+        # A different /64 subnet is unaffected.
+        assert (
+            client.post(
+                "/chat", json={"message": "other"}, headers={"X-Real-IP": "2001:db8:1:3::1"}
+            ).status_code
+            == 200
+        )
+        # IPv4-mapped IPv6 shares the bucket with plain IPv4.
+        assert (
+            client.post(
+                "/chat", json={"message": "v4"}, headers={"X-Real-IP": "203.0.113.5"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/chat", json={"message": "v4-mapped"}, headers={"X-Real-IP": "::ffff:203.0.113.5"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/chat", json={"message": "v4-third"}, headers={"X-Real-IP": "203.0.113.5"}
+            ).status_code
+            == 429
+        )
+    finally:
+        asyncio.run(engine.dispose())
+
+
+def test_rate_limiter_enforces_max_clients_eviction_cap(monkeypatch):
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(limiter_module, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    limiter = SlidingWindowLimiter(limit=5, window=60, max_clients=50)
+
+    for i in range(200):
+        assert limiter.check(f"198.51.100.{i}") == 0.0
+    assert len(limiter._hits) <= 50
+
+
+def test_admin_endpoints_use_separate_rate_limiter_and_do_not_block_chat(tmp_path):
+    # Default 60/min admin allowance lets repeated Admin tab refreshes succeed without
+    # eating into the chat limiter (limit=2).
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path,
+        admin_api_key="super-secret",
+        daily_question_limit=0,
+        max_daily_turns_per_ip=0,
+    )
+    app, engine = _make_chat_admin_app(tmp_path, settings, SlidingWindowLimiter(2))
+    client = TestClient(app)
+    try:
+        for _ in range(12):  # 24 admin calls in a row (12 Streamlit reruns)
+            assert (
+                client.get("/admin/stats", headers={"X-API-Key": "super-secret"}).status_code == 200
+            )
+            assert (
+                client.get("/admin/questions", headers={"X-API-Key": "super-secret"}).status_code
+                == 200
+            )
+        # Chat limiter was untouched by those 24 admin requests.
+        assert client.post("/chat", json={"message": "still ok"}).status_code == 200
+    finally:
+        asyncio.run(engine.dispose())
+
+    # Tight admin limit blocks brute-force guesses with 429 while leaving chat unaffected.
+    strict = Settings(
+        _env_file=None,
+        data_dir=tmp_path / "strict",
+        admin_api_key="super-secret",
+        admin_rate_limit_per_minute=2,
+        daily_question_limit=0,
+        max_daily_turns_per_ip=0,
+    )
+    app2, engine2 = _make_chat_admin_app(tmp_path / "strict", strict, SlidingWindowLimiter(2))
+    client2 = TestClient(app2)
+    try:
+        assert client2.get("/admin/stats", headers={"X-API-Key": "wrong"}).status_code == 401
+        assert client2.get("/admin/stats", headers={"X-API-Key": "wrong"}).status_code == 401
+        third = client2.get("/admin/stats", headers={"X-API-Key": "wrong"})
+        assert third.status_code == 429
+        assert "Retry-After" in third.headers
+        assert client2.post("/chat", json={"message": "chat works"}).status_code == 200
+    finally:
+        asyncio.run(engine2.dispose())
+
+
+def test_per_ip_daily_cap_hashes_ips_prunes_old_days_and_distinguishes_429_messages(tmp_path):
+    settings = Settings(
+        _env_file=None,
+        data_dir=tmp_path,
+        trust_client_ip_header=True,
+        daily_question_limit=3,
+        max_daily_turns_per_ip=2,
+    )
+    app, engine = _make_chat_admin_app(tmp_path, settings, SlidingWindowLimiter(100))
+    client = TestClient(app)
+
+    async def seed_old_row() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO daily_client_usage (day, client_hash, turns) "
+                    "VALUES ('2020-01-01', 'stale-hash', 5)"
+                )
+            )
+
+    async def dump_client_rows() -> list[tuple[str, str, int]]:
+        async with engine.connect() as conn:
+            rows = (
+                await conn.execute(
+                    text("SELECT day, client_hash, turns FROM daily_client_usage ORDER BY day")
+                )
+            ).all()
+            return [(row[0], row[1], row[2]) for row in rows]
+
+    try:
+        asyncio.run(seed_old_row())
+
+        # Visitor A uses 2 turns across rotated addresses in the same IPv6 /64, then hits per-IP 429.
+        assert (
+            client.post(
+                "/chat", json={"message": "one"}, headers={"X-Real-IP": "2001:db8:aaaa:bbbb::1"}
+            ).status_code
+            == 200
+        )
+        assert (
+            client.post(
+                "/chat", json={"message": "two"}, headers={"X-Real-IP": "2001:db8:aaaa:bbbb::2"}
+            ).status_code
+            == 200
+        )
+        per_ip_blocked = client.post(
+            "/chat", json={"message": "three"}, headers={"X-Real-IP": "2001:db8:aaaa:bbbb::3"}
+        )
+        assert per_ip_blocked.status_code == 429
+        assert "You have reached your question limit for today" in per_ip_blocked.json()["detail"]
+
+        # Visitor B still gets the remaining global slot (turn 3 of 3).
+        assert (
+            client.post(
+                "/chat", json={"message": "legit"}, headers={"X-Real-IP": "198.51.100.10"}
+            ).status_code
+            == 200
+        )
+        # Visitor C hits the site-wide global limit (3 of 3 used) and sees the site-wide message.
+        global_blocked = client.post(
+            "/chat", json={"message": "fourth"}, headers={"X-Real-IP": "198.51.100.11"}
+        )
+        assert global_blocked.status_code == 429
+        assert (
+            "The assistant has reached its question limit for today"
+            in global_blocked.json()["detail"]
+        )
+
+        # Stored rows contain only daily SHA-256 hashes (no raw IP strings) and stale days are pruned.
+        rows = asyncio.run(dump_client_rows())
+        assert len(rows) == 2
+        assert all(day != "2020-01-01" for day, _, _ in rows)
+        for _, stored_hash, _ in rows:
+            assert len(stored_hash) == 64
+            assert "198.51.100" not in stored_hash
+            assert "2001:db8" not in stored_hash
+    finally:
+        asyncio.run(engine.dispose())

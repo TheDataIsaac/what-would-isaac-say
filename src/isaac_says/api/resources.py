@@ -70,6 +70,7 @@ async def build_resources(settings: Settings) -> AsyncIterator[Resources]:
                 index=index,
                 repo=repo,
                 limiter=SlidingWindowLimiter(settings.rate_limit_per_minute),
+                admin_limiter=SlidingWindowLimiter(settings.admin_rate_limit_per_minute),
                 posts=load_post_summaries(settings),
             )
         finally:

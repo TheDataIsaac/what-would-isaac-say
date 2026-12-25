@@ -10,10 +10,14 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 
 from isaac_says.api.deps import Resources, get_resources
 from isaac_says.api.schemas import AnswerRequest, OpenQuestionOut, StatsOut
-from isaac_says.api.security import require_admin
+from isaac_says.api.security import admin_rate_limit, require_admin
 from isaac_says.domain.models import Chunk
 
-router = APIRouter(prefix="/admin", tags=["admin"], dependencies=[Depends(require_admin)])
+router = APIRouter(
+    prefix="/admin",
+    tags=["admin"],
+    dependencies=[Depends(admin_rate_limit), Depends(require_admin)],
+)
 
 
 @router.get("/questions", response_model=list[OpenQuestionOut], summary="Questions readers asked")

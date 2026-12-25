@@ -75,3 +75,17 @@ class DailyUsage(Base):
 
     day: Mapped[str] = mapped_column(String(10), primary_key=True)  # 2026-12-23
     turns: Mapped[int] = mapped_column(Integer, default=0)
+
+
+class DailyClientUsage(Base):
+    """Daily chat turns keyed by a daily-salted SHA-256 hash of the visitor's IP/subnet.
+
+    Raw IP addresses are never written to SQLite, and rows from earlier UTC days are pruned on
+    write so no multi-day history accumulates.
+    """
+
+    __tablename__ = "daily_client_usage"
+
+    day: Mapped[str] = mapped_column(String(10), primary_key=True)
+    client_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    turns: Mapped[int] = mapped_column(Integer, default=0)

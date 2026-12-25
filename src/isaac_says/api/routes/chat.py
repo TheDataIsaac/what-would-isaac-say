@@ -54,7 +54,7 @@ async def chat(
     * needs_input: one more detail is needed. Send it as the next message with the same thread_id
     * chitchat: a greeting, or a question about the assistant
     """
-    await daily_limit(resources)
+    await daily_limit(resources, request)
     request_id = request.state.request_id
     result = await resources.chat.run_turn(body.thread_id, body.message)
     await _log_turn(resources, request_id, result)
@@ -82,7 +82,7 @@ async def chat_stream(
 
     The reply is sent whole because its quotes are checked first. The step events show progress.
     """
-    await daily_limit(resources)  # before the stream starts, so a refusal is a plain 429
+    await daily_limit(resources, request)  # before the stream starts, so a refusal is a plain 429
     request_id = request.state.request_id
 
     async def events() -> AsyncIterator[str]:

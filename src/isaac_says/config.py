@@ -72,8 +72,12 @@ class Settings(BaseSettings):
     # API
     cors_origins: list[str] = ["http://localhost:8501"]  # Streamlit's default address
     rate_limit_per_minute: int = Field(default=20, ge=1)
+    # Separate rate limit for /admin/* so admin refreshes never share buckets with chat.
+    admin_rate_limit_per_minute: int = Field(default=60, ge=1)
     # Most chat messages allowed per day across all visitors, to cap the bill. 0 means no limit.
     daily_question_limit: int = Field(default=300, ge=0)
+    # Most chat messages one visitor (IPv4 or IPv6 /64) may start in a day. 0 disables per-IP cap.
+    max_daily_turns_per_ip: int = Field(default=30, ge=0)
     # Behind a proxy every request comes from the proxy's address. When true, the rate limit uses
     # the X-Real-IP header instead. Only turn it on if visitors cannot reach the API directly.
     trust_client_ip_header: bool = False
