@@ -2,8 +2,8 @@
 
 Substack has no official API, but its website uses these two:
 
-* /api/v1/archive?limit=12&offset=N   the list of posts, newest first
-* /api/v1/posts/<slug>                one full post
+* /api/v1/archive?sort=new&limit=12[&cursor=...]   the list of posts, newest first
+* /api/v1/posts/<slug>                             one full post
 
 They are not documented and could change, so the posts are saved to a file that the rest of the
 project reads.
@@ -60,16 +60,50 @@ class SubstackClient:
         """Go through the archive and return the slug of every post, newest first."""
         slugs: list[str] = []
         seen: set[int] = set()
+        seen_cursors: set[str] = set()
+        cursor: str | None = None
         offset = 0
+
         while True:
-            page = self._get_json("/api/v1/archive", sort="new", limit=PAGE_SIZE, offset=offset)
-            if not isinstance(page, list) or not page:
-                break  # an empty page means we reached the end
-            for row in page:
+            params: dict[str, object] = {"sort": "new", "limit": PAGE_SIZE}
+            if cursor is not None:
+                params["cursor"] = cursor
+            elif offset > 0:
+                params["offset"] = offset
+            page = self._get_json("/api/v1/archive", **params)
+
+            # Substack switched /api/v1/archive from a list with offset=0 (now HTTP 400)
+            # to a cursor-paginated {"posts": [...], "nextCursor": "..."} object.
+            if isinstance(page, dict):
+                rows = page.get("posts")
+                if not isinstance(rows, list) or not rows:
+                    break
+                next_cursor = page.get("nextCursor")
+            elif isinstance(page, list):
+                rows = page
+                if not rows:
+                    break
+                next_cursor = None
+            else:
+                break
+
+            for row in rows:
                 if row["id"] not in seen:  # the same post can appear on two pages
                     seen.add(row["id"])
                     slugs.append(row["slug"])
-            offset += PAGE_SIZE
+
+            if isinstance(page, dict):
+                if (
+                    not isinstance(next_cursor, str)
+                    or not next_cursor
+                    or next_cursor in seen_cursors
+                ):
+                    break
+                seen_cursors.add(next_cursor)
+                cursor = next_cursor
+            else:
+                offset += PAGE_SIZE
+
         log.info("Found %d posts in the archive", len(slugs))
         return slugs
 
