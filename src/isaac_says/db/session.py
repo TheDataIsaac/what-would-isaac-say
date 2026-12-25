@@ -2,8 +2,9 @@
 
 from pathlib import Path
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
     AsyncEngine,
     AsyncSession,
     async_sessionmaker,
@@ -38,7 +39,37 @@ def make_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession
     return async_sessionmaker(engine, expire_on_commit=False)
 
 
+async def _ensure_unique_feedback_request_id(connection: AsyncConnection) -> None:
+    """Upgrade older SQLite databases where feedback.request_id was indexed without UNIQUE."""
+    indexes = (await connection.execute(text("PRAGMA index_list('feedback')"))).all()
+    for row in indexes:
+        index_name, is_unique = row[1], bool(row[2])
+        if not is_unique:
+            continue
+        quoted = index_name.replace('"', '""')
+        cols = [
+            col[2]
+            for col in (await connection.execute(text(f'PRAGMA index_info("{quoted}")'))).all()
+        ]
+        if cols == ["request_id"]:
+            return
+
+    # Keep only the most recent rating per request_id before adding the unique index.
+    await connection.execute(
+        text(
+            "DELETE FROM feedback "
+            "WHERE id NOT IN (SELECT MAX(id) FROM feedback GROUP BY request_id)"
+        )
+    )
+    await connection.execute(text("DROP INDEX IF EXISTS ix_feedback_request_id"))
+    await connection.execute(
+        text("CREATE UNIQUE INDEX ix_feedback_request_id ON feedback (request_id)")
+    )
+
+
 async def init_db(engine: AsyncEngine) -> None:
     """Create any missing tables. Existing tables and data are left alone."""
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
+        if engine.dialect.name == "sqlite":
+            await _ensure_unique_feedback_request_id(connection)

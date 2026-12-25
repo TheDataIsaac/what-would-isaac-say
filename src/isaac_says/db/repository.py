@@ -152,14 +152,23 @@ class Repository:
             return result.rowcount == 1
 
     async def add_feedback(self, request_id: str, rating: int, comment: str | None) -> bool:
-        """Save feedback. Returns False if the request_id is not known."""
+        """Save or update feedback for a reply. Returns False if the request_id is not known."""
         async with self._session_factory() as session:
             known = await session.scalar(
                 select(QueryLog.id).where(QueryLog.request_id == request_id)
             )
             if known is None:
                 return False
-            session.add(Feedback(request_id=request_id, rating=rating, comment=comment))
+            now = utcnow()
+            stmt = (
+                sqlite_insert(Feedback)
+                .values(request_id=request_id, rating=rating, comment=comment, created_at=now)
+                .on_conflict_do_update(
+                    index_elements=[Feedback.request_id],
+                    set_={"rating": rating, "comment": comment, "created_at": now},
+                )
+            )
+            await session.execute(stmt)
             await session.commit()
             return True
 

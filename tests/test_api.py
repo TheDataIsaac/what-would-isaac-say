@@ -98,3 +98,49 @@ def test_a_browser_may_delete_a_conversation(client):
     )
     assert response.status_code == 200
     assert "DELETE" in response.headers["Access-Control-Allow-Methods"]
+
+
+def test_non_ascii_admin_api_key_returns_401_not_500(tmp_path):
+    settings = Settings(_env_file=None, data_dir=tmp_path, admin_api_key="super-secret-key")
+    engine = make_engine(settings.app_db_url)
+    asyncio.run(init_db(engine))
+    app = create_app()
+    app.state.resources = SimpleNamespace(
+        settings=settings,
+        chat=FakeChat(),
+        repo=Repository(make_session_factory(engine)),
+        limiter=SlidingWindowLimiter(100),
+    )
+    client = TestClient(app, raise_server_exceptions=False)
+
+    bad = client.get("/admin/stats", headers={"X-API-Key": b"caf\xe9"})
+    good = client.get("/admin/stats", headers={"X-API-Key": "super-secret-key"})
+    asyncio.run(engine.dispose())
+
+    assert bad.status_code == 401
+    assert good.status_code == 200
+
+
+def test_toggling_feedback_updates_single_row_and_does_not_inflate_stats(client, resources):
+    response = client.post("/chat/stream", json={"message": "hello"})
+    _, (_, reply) = parse_sse(response.text.splitlines())
+    req_id = reply["request_id"]
+
+    assert client.post("/feedback", json={"request_id": req_id, "rating": 1}).status_code == 201
+    first = asyncio.run(resources.repo.stats())
+    assert (first.thumbs_up, first.thumbs_down) == (1, 0)
+
+    # Toggling to thumbs-down updates the same row instead of inserting a second row.
+    assert (
+        client.post(
+            "/feedback", json={"request_id": req_id, "rating": -1, "comment": "missed point"}
+        ).status_code
+        == 201
+    )
+    second = asyncio.run(resources.repo.stats())
+    assert (second.thumbs_up, second.thumbs_down) == (0, 1)
+
+    # Retrying thumbs-up again still keeps exactly one rating counted.
+    assert client.post("/feedback", json={"request_id": req_id, "rating": 1}).status_code == 201
+    third = asyncio.run(resources.repo.stats())
+    assert (third.thumbs_up, third.thumbs_down) == (1, 0)

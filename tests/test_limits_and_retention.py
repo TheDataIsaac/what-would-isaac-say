@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from langchain_core.embeddings import DeterministicFakeEmbedding, Embeddings
 from langgraph.checkpoint.base import empty_checkpoint
 from langgraph.checkpoint.sqlite.aio import AsyncSqliteSaver
+from sqlalchemy import text
 
 from isaac_says.agent.service import TurnResult
 from isaac_says.api import limiter as limiter_module
@@ -247,3 +248,69 @@ def test_cleanup_finds_conversations_that_were_never_logged(tmp_path):
     assert found == ["errored-long-ago"]
     assert deleted == 1
     assert left == ["active"]
+
+
+def test_init_db_migrates_legacy_duplicate_feedback_rows_to_unique_index(tmp_path):
+    """Existing SQLite DBs without a unique feedback index deduplicate cleanly on startup."""
+
+    async def run():
+        url = f"sqlite+aiosqlite:///{(tmp_path / 'legacy.db').as_posix()}"
+        engine = make_engine(url)
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "CREATE TABLE query_logs ("
+                    "id INTEGER PRIMARY KEY, request_id VARCHAR(32) NOT NULL UNIQUE, "
+                    "thread_id VARCHAR(64) NOT NULL, intent VARCHAR(16) NOT NULL, "
+                    "outcome VARCHAR(16) NOT NULL, latency_ms INTEGER NOT NULL, "
+                    "input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, "
+                    "cost_usd FLOAT NOT NULL, created_at DATETIME NOT NULL)"
+                )
+            )
+            await conn.execute(
+                text(
+                    "CREATE TABLE feedback ("
+                    "id INTEGER PRIMARY KEY, request_id VARCHAR(32) NOT NULL "
+                    "REFERENCES query_logs (request_id), rating INTEGER NOT NULL, "
+                    "comment TEXT, created_at DATETIME NOT NULL)"
+                )
+            )
+            await conn.execute(text("CREATE INDEX ix_feedback_request_id ON feedback (request_id)"))
+            await conn.execute(
+                text(
+                    "INSERT INTO query_logs (request_id, thread_id, intent, outcome, latency_ms, "
+                    "input_tokens, output_tokens, cost_usd, created_at) "
+                    "VALUES ('req-1', 't-1', 'answer', 'answer', 10, 1, 1, 0.0, '2026-12-01 00:00:00')"
+                )
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO feedback (request_id, rating, comment, created_at) VALUES "
+                    "('req-1', 1, 'first', '2026-12-01 00:00:01'), "
+                    "('req-1', -1, 'second', '2026-12-01 00:00:02'), "
+                    "('req-1', 1, 'final', '2026-12-01 00:00:03')"
+                )
+            )
+
+        # Calling init_db twice confirms the migration is idempotent.
+        await init_db(engine)
+        await init_db(engine)
+
+        repo = Repository(make_session_factory(engine))
+        before_toggle = await repo.stats()
+        async with engine.connect() as conn:
+            rows = (
+                await conn.execute(text("SELECT request_id, rating, comment FROM feedback"))
+            ).all()
+            indexes = (await conn.execute(text("PRAGMA index_list('feedback')"))).all()
+
+        await repo.add_feedback("req-1", -1, "changed mind")
+        after_toggle = await repo.stats()
+        await engine.dispose()
+        return rows, indexes, before_toggle, after_toggle
+
+    rows, indexes, before_toggle, after_toggle = asyncio.run(run())
+    assert rows == [("req-1", 1, "final")]
+    assert any(idx[1] == "ix_feedback_request_id" and bool(idx[2]) for idx in indexes)
+    assert (before_toggle.thumbs_up, before_toggle.thumbs_down) == (1, 0)
+    assert (after_toggle.thumbs_up, after_toggle.thumbs_down) == (0, 1)

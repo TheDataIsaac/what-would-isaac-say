@@ -21,7 +21,10 @@ async def require_admin(
         # With no key set, the admin endpoints stay switched off.
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, "Admin access is not configured.")
     # compare_digest takes the same time however many characters match, so timing cannot leak the key.
-    if api_key is None or not secrets.compare_digest(api_key, expected.get_secret_value()):
+    # Encode to UTF-8 bytes so non-ASCII header values return 401 instead of raising TypeError.
+    if api_key is None or not secrets.compare_digest(
+        api_key.encode("utf-8"), expected.get_secret_value().encode("utf-8")
+    ):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Missing or invalid API key.")
 
 

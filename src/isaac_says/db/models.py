@@ -60,7 +60,9 @@ class Feedback(Base):
     __tablename__ = "feedback"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    request_id: Mapped[str] = mapped_column(ForeignKey("query_logs.request_id"), index=True)
+    request_id: Mapped[str] = mapped_column(
+        ForeignKey("query_logs.request_id"), unique=True, index=True
+    )
     rating: Mapped[int] = mapped_column(Integer)  # +1 or -1
     comment: Mapped[str | None] = mapped_column(Text, default=None)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
